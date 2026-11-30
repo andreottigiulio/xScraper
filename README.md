@@ -108,6 +108,18 @@ tweetSaver.debug = false   // solo i messaggi essenziali
 tweetSaver.debug = true    // un rigo per ogni tweet salvato
 ```
 
+### Il report completo
+
+`diagnose()` è un riassunto: serve a capire *se* il problema c'è. Quando X cambia struttura su alcuni account — capita perché testa le modifiche a gruppi, quindi sullo stesso sito due persone vedono codice diverso — serve il dettaglio, e lo dà [`diagnosi.js`](diagnosi.js).
+
+Si incolla nella console **sulla pagina con i tweet visibili**, anche senza aver caricato xScraper:
+
+1. apri la ricerca o la timeline e controlla di vedere i tweet;
+2. `F12` → **Console** (se chiede `allow pasting`, digitalo);
+3. copia tutto il contenuto di `diagnosi.js` e incollalo, poi Invio.
+
+Scarica `xscraper-diagnosi.txt`: contiene i `data-testid` rimasti, gli attributi `data-*`, le classi, i link, le `aria-label`, le immagini e l'HTML completo dei primi due tweet. È il file da allegare a una issue: descrive la struttura attuale di X senza dover indovinare.
+
 ## API
 
 Tutto vive in `window.tweetSaver`:
@@ -137,6 +149,7 @@ Per le ricerche, il punto chiave è che X tiene nel DOM solo una decina di tweet
 - **Tweet lunghi**: nel timeline X tronca il testo nel DOM ("Mostra altro"). Per il testo completo apri la pagina di dettaglio del tweet prima di salvare.
 - **Layout congelato**: la larghezza è quella che il tweet aveva al momento del salvataggio.
 - **Selettori**: dipendono dal DOM attuale di X; se il sito cambia struttura lo script va aggiornato.
+- **Varianti A/B**: X mostra strutture diverse a gruppi di account, quindi lo stesso script può funzionare su un PC e riconoscere 0 tweet su un altro. Non è un problema del browser: si verifica con `tweetSaver.diagnose()` e si documenta con `diagnosi.js`.
 - **Immagini**: se la CDN nega la richiesta, resta l'URL assoluto (il file funziona, ma solo online).
 
 ## Uso responsabile
@@ -147,6 +160,7 @@ Pensato per archivi personali (tweet che vuoi conservare o citare). Rispetta i t
 
 ```
 x-tweet-save.js          lo script da incollare in console
+diagnosi.js              report completo sulla struttura di X, quando i tweet non vengono riconosciuti
 test/mock-x.html         pagina di prova: un tweet realistico
 test/mock-search.html    pagina di prova: ricerca con scroll infinito
 ```
