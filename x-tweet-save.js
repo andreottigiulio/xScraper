@@ -318,8 +318,7 @@ ${body}
   async function collect({ max = 200, skipAds = true } = {}) {
     const items = [];
     const seen = new Set();
-    const first = document.querySelector('article[data-testid="tweet"]');
-    if (!first) {
+    if (!tweetArticles().length) {
       console.warn('Nessun tweet in pagina: apri una ricerca o un hashtag con risultati');
       return items;
     }
@@ -334,7 +333,7 @@ ${body}
 
     try {
       while (!cancelled && items.length < max) {
-        for (const a of document.querySelectorAll('article[data-testid="tweet"]')) {
+        for (const a of tweetArticles()) {
           if (items.length >= max || cancelled) break;
           if (skipAds && isPromoted(a)) continue;
           const key = tweetKey(a);
@@ -486,8 +485,7 @@ ${pagerScript(perPage)}
   }
 
   async function saveAll({ mode = 'single', perPage = 20, max = 200, json = true, download = true, skipAds = true } = {}) {
-    const first = document.querySelector('article[data-testid="tweet"]');
-    const bg = forcedBg || pageBackground(first || document.body);
+    const bg = forcedBg || pageBackground(tweetArticles()[0] || document.body);
     const fg = luminance(bg) <= 0.5 ? '#e7e9ea' : '#0f1419';
     const query = searchQuery();
     const slug = slugify(query) || 'x';
@@ -554,9 +552,16 @@ ${pagerScript(perPage)}
 
   /* ---------------------------- interazione ---------------------------- */
 
+  const isTweetEl = a => a.matches('article[data-testid="tweet"]') || !!a.querySelector('time[datetime]');
+
+  // X cambia struttura in continuazione: basta che il tweet abbia un <time>, non solo il data-testid
+  function tweetArticles(root = document) {
+    return [...root.querySelectorAll('article')].filter(isTweetEl);
+  }
+
   function articleAt(x, y) {
     let best = null, bestArea = 0;
-    for (const a of document.querySelectorAll('article[data-testid="tweet"]')) {
+    for (const a of tweetArticles()) {
       const r = a.getBoundingClientRect();
       if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
         const area = r.width * r.height;
@@ -566,11 +571,17 @@ ${pagerScript(perPage)}
     return best;
   }
 
+  function findTweet(e) {
+    const direct = e.target?.closest?.('article');
+    if (direct && isTweetEl(direct)) return direct;
+    return articleAt(e.clientX, e.clientY);
+  }
+
   let active = false;
 
   async function onClick(e) {
     if (e.button !== 0) return;
-    const art = articleAt(e.clientX, e.clientY);
+    const art = findTweet(e);
     if (!art) return;
     e.preventDefault();
     e.stopPropagation();
@@ -595,8 +606,11 @@ ${pagerScript(perPage)}
     active = true;
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKey, true);
+    const n = tweetArticles().length;
     console.log('%cTweet Saver attivo — clicca i tweet da salvare, ESC per terminare',
       'background:#00ba7c;color:#000;padding:2px 6px;border-radius:4px;font-weight:600');
+    if (n) console.log(`riconosciuti ${n} tweet in pagina`);
+    else console.warn('0 tweet riconosciuti: se qui vedi dei tweet, X ha cambiato struttura e va aggiornato lo script');
   }
 
   function stop() {
@@ -610,7 +624,7 @@ ${pagerScript(perPage)}
   async function saveVisible() {
     const seen = new Set();
     let n = 0;
-    for (const a of document.querySelectorAll('article[data-testid="tweet"]')) {
+    for (const a of tweetArticles()) {
       const k = tweetKey(a);
       if (!k || seen.has(k)) continue;
       seen.add(k);

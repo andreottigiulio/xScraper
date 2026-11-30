@@ -25,6 +25,10 @@ Un browser basato su Chromium (Chrome, Edge). Nient'altro: lo script è un singo
 4. Apri [`x-tweet-save.js`](x-tweet-save.js), copia tutto il contenuto e incollalo nella console, poi Invio.
 5. Clicca i tweet da salvare. `ESC` per terminare.
 
+5. Clicca i tweet da salvare. `ESC` per terminare.
+
+Subito dopo l'incolla la console scrive `riconosciuti N tweet in pagina`: se dice **0 tweet riconosciuti** mentre nella pagina vedi dei tweet, X ha cambiato struttura e il click non verrà intercettato.
+
 Ogni tweet scarica `x-<handle>-<id>.html`.
 
 ## Salvare tutti i risultati di una ricerca
