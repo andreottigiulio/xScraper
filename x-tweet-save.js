@@ -64,9 +64,13 @@
     return `${num} ${METRIC_LABELS[k] || k}`;
   }).join(' · ');
 
+  const VERSION = '2026-11-30';
   let forcedBg = null;
+  let debug = true;
   let capSeq = 0;
   const imgCache = new Map();
+
+  const dlog = (...args) => console.log('%c[debug]', 'color:#71767b;font-weight:700', ...args);
 
   function blobToDataURL(blob) {
     return new Promise((res, rej) => {
@@ -180,14 +184,17 @@ ${body}
 </html>`;
   }
 
-  async function capture(article, { download: doDownload = true, doc: wantDoc = doDownload, bg = null } = {}) {
+  async function capture(article, { download: doDownload = true, doc: wantDoc = doDownload, bg = null, verbose = debug } = {}) {
     const clone = article.cloneNode(true);
     const rules = [];
     const seq = capSeq++;
+    const stats = { nodes: 0, imgs: 0, inline: 0, remote: 0, videos: 0 };
+    const t0 = performance.now();
     let uid = 0;
 
     // 1. stili calcolati inline (sovrascrivono qualsiasi CSS esterno)
     (function inline(a, b) {
+      stats.nodes++;
       const cs = getComputedStyle(a);
       let decl = '';
       for (const p of PROPS) decl += `${p}:${cs.getPropertyValue(p)};`;
@@ -216,11 +223,12 @@ ${body}
       if (!dst) return;
       ['srcset', 'crossorigin', 'loading', 'decoding'].forEach(k => dst.removeAttribute(k));
       const raw = img.currentSrc || img.src;
-      if (!raw) return;
-      if (raw.startsWith('data:')) { dst.setAttribute('src', raw); return; }
+      stats.imgs++;
+      if (!raw) { stats.remote++; return; }
+      if (raw.startsWith('data:')) { stats.inline++; dst.setAttribute('src', raw); return; }
 
       let u;
-      try { u = new URL(raw, location.href); } catch { return; }
+      try { u = new URL(raw, location.href); } catch { stats.remote++; return; }
       const candidates = [];
       const orig = new URL(u.href);
       if (orig.searchParams.has('name')) {
@@ -231,13 +239,15 @@ ${body}
 
       for (const cand of candidates) {
         const data = await fetchDataURL(cand);
-        if (data) { dst.setAttribute('src', data); return; }
+        if (data) { stats.inline++; dst.setAttribute('src', data); return; }
       }
+      stats.remote++;
       dst.setAttribute('src', u.href);
     }));
 
     // 3. video: il file e' un blob non recuperabile -> uso il poster
     const liveVideos = article.querySelectorAll('video');
+    stats.videos = liveVideos.length;
     clone.querySelectorAll('video').forEach((v, i) => {
       const poster = liveVideos[i]?.getAttribute('poster') || v.getAttribute('poster');
       const box = document.createElement('div');
@@ -297,6 +307,18 @@ ${body}
       });
       if (doDownload) downloadFile(fname, result.doc, 'text/html');
     }
+
+    if (verbose) {
+      const kb = Math.round((result.doc || clone.outerHTML).length / 1024);
+      const warns = [];
+      if (stats.remote) warns.push(`${stats.remote} img non incorporate`);
+      if (stats.videos) warns.push(`${stats.videos} video -> poster`);
+      if (!text) warns.push('TESTO VUOTO: selettori cambiati?');
+      if (!name && !handle) warns.push('AUTORE VUOTO: selettori cambiati?');
+      dlog(`${fname} · ${stats.nodes} nodi · img ${stats.inline}/${stats.imgs} · ${rules.length} pseudo` +
+        ` · ${kb} KB · ${Math.round(performance.now() - t0)} ms` +
+        (warns.length ? ' · ⚠ ' + warns.join(' · ') : ''));
+    }
     return result;
   }
 
@@ -315,7 +337,7 @@ ${body}
     return !!article.querySelector('[data-testid="placementTracking"]');
   }
 
-  async function collect({ max = 200, skipAds = true } = {}) {
+  async function collect({ max = 200, skipAds = true, debug: perItem = false } = {}) {
     const items = [];
     const seen = new Set();
     if (!tweetArticles().length) {
@@ -340,7 +362,7 @@ ${body}
           if (seen.has(key)) continue;
           seen.add(key);
           try {
-            items.push(await capture(a, { download: false, doc: false }));
+            items.push(await capture(a, { download: false, doc: false, verbose: perItem }));
           } catch (err) {
             console.error('tweet saltato', err);
           }
@@ -484,14 +506,14 @@ ${pagerScript(perPage)}
     return buildDoc({ title: `Indice: ${title}`, bg, fg, css: CATALOG_CSS, body });
   }
 
-  async function saveAll({ mode = 'single', perPage = 20, max = 200, json = true, download = true, skipAds = true } = {}) {
+  async function saveAll({ mode = 'single', perPage = 20, max = 200, json = true, download = true, skipAds = true, debug: perItem = false } = {}) {
     const bg = forcedBg || pageBackground(tweetArticles()[0] || document.body);
     const fg = luminance(bg) <= 0.5 ? '#e7e9ea' : '#0f1419';
     const query = searchQuery();
     const slug = slugify(query) || 'x';
     const sourceUrl = location.href;
 
-    const items = await collect({ max, skipAds });
+    const items = await collect({ max, skipAds, debug: perItem });
     if (!items.length) {
       console.warn('Nessun tweet raccolto: nessun file scritto');
       return { count: 0, files: [] };
@@ -607,10 +629,17 @@ ${pagerScript(perPage)}
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKey, true);
     const n = tweetArticles().length;
-    console.log('%cTweet Saver attivo — clicca i tweet da salvare, ESC per terminare',
+    console.log(`%cTweet Saver ${VERSION} attivo — clicca i tweet da salvare, ESC per terminare`,
       'background:#00ba7c;color:#000;padding:2px 6px;border-radius:4px;font-weight:600');
     if (n) console.log(`riconosciuti ${n} tweet in pagina`);
-    else console.warn('0 tweet riconosciuti: se qui vedi dei tweet, X ha cambiato struttura e va aggiornato lo script');
+    else {
+      console.warn('0 tweet riconosciuti: se qui vedi dei tweet X ha cambiato struttura; se la pagina stava ancora caricando aspetta un attimo');
+      setTimeout(() => {
+        const m = tweetArticles().length;
+        if (m) console.log(`riconosciuti ${m} tweet in pagina`);
+      }, 1500);
+    }
+    console.log('Se qualcosa non va: tweetSaver.diagnose()');
   }
 
   function stop() {
@@ -639,6 +668,53 @@ ${pagerScript(perPage)}
     console.log(forcedBg ? `Sfondo forzato: ${forcedBg}` : 'Sfondo: rilevato automaticamente dal tema di x.com');
   }
 
-  window.tweetSaver = { save: capture, saveVisible, collect, saveAll, setTheme, start, stop };
+  function diagnose() {
+    const arts = [...document.querySelectorAll('article')];
+    const tweets = tweetArticles();
+    const testids = new Map();
+    document.querySelectorAll('[data-testid]').forEach(e => {
+      const v = e.getAttribute('data-testid');
+      testids.set(v, (testids.get(v) || 0) + 1);
+    });
+    const top = [...testids.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25)
+      .map(([k, v]) => `${k}:${v}`).join(', ');
+    const sample = tweets[0]
+      ? tweets[0].outerHTML.replace(/\s+/g, ' ').slice(0, 600)
+      : (arts[0] ? arts[0].outerHTML.replace(/\s+/g, ' ').slice(0, 600) : '(nessun <article> nel DOM)');
+
+    const report = [
+      `xScraper ${VERSION} · ${new Date().toISOString()}`,
+      `url: ${location.href}`,
+      `titolo: ${document.title}`,
+      `browser: ${navigator.userAgent}`,
+      `<article>: ${arts.length} · tweet riconosciuti: ${tweets.length} · time[datetime]: ${document.querySelectorAll('time[datetime]').length}`,
+      `data-testid piu comuni: ${top || '(nessuno)'}`,
+      `sfondo rilevato: ${pageBackground(tweets[0] || arts[0] || document.body)} · click attivo: ${active} · debug: ${debug}`,
+      '',
+      '--- frammento di un tweet (primi 600 caratteri) ---',
+      sample,
+    ].join('\n');
+
+    // %s evita che un %c nel markup del tweet venga interpretato come direttiva
+    console.log('%s', report);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(report)
+        .then(() => console.log('report copiato negli appunti'))
+        .catch(() => console.log('appunti bloccati: seleziona il report qui sopra e copialo'));
+    }
+    return report;
+  }
+
+  const api = { save: capture, saveVisible, collect, saveAll, setTheme, diagnose, start, stop, version: VERSION };
+  Object.defineProperty(api, 'debug', {
+    get: () => debug,
+    set: v => {
+      debug = !!v;
+      console.log(`debug ${debug ? 'attivo: un rigo di dettagli per ogni tweet salvato' : 'disattivo: solo i messaggi essenziali'}`);
+    },
+    enumerable: true,
+  });
+
+  window.tweetSaver = api;
   start();
 })();

@@ -25,11 +25,9 @@ Un browser basato su Chromium (Chrome, Edge). Nient'altro: lo script è un singo
 4. Apri [`x-tweet-save.js`](x-tweet-save.js), copia tutto il contenuto e incollalo nella console, poi Invio.
 5. Clicca i tweet da salvare. `ESC` per terminare.
 
-5. Clicca i tweet da salvare. `ESC` per terminare.
-
 Subito dopo l'incolla la console scrive `riconosciuti N tweet in pagina`: se dice **0 tweet riconosciuti** mentre nella pagina vedi dei tweet, X ha cambiato struttura e il click non verrà intercettato.
 
-Ogni tweet scarica `x-<handle>-<id>.html`.
+Ogni tweet scarica `x-<handle>-<id>.html`. Se la console è in modalità debug (lo è di default) ogni salvataggio scrive anche un rigo `[debug]` con i dettagli della cattura.
 
 ## Salvare tutti i risultati di una ricerca
 
@@ -56,6 +54,7 @@ await tweetSaver.saveAll({ mode: 'files' })               // un file per tweet +
 | `json` | `true` | Scarica anche il file `dati-<query>.json` |
 | `download` | `true` | Se `false` restituisce i file senza scaricarli |
 | `skipAds` | `true` | Esclude i tweet sponsorizzati |
+| `debug` | `false` | Stampa un rigo di dettagli per ogni tweet raccolto |
 
 Durante la raccolta:
 
@@ -77,17 +76,52 @@ tweetSaver.setTheme(null)       // torna al rilevamento automatico
 
 Per un singolo salvataggio: `tweetSaver.save(el, { bg: '#000000' })`.
 
+## Diagnostica
+
+Se un click non salva niente o il file viene male, non serve indovinare: chiedi alla console cosa sta vedendo.
+
+```js
+tweetSaver.diagnose()
+```
+
+Stampa un report breve (versione, URL, browser, quanti `<article>` ci sono in pagina, quanti sono riconosciuti come tweet, i `data-testid` presenti, lo sfondo rilevato e un frammento del primo tweet) e lo copia negli appunti, così puoi incollarlo a chi deve risolvere il problema.
+
+Ogni salvataggio in modalità debug scrive:
+
+```
+[debug] x-player-19000000000000001.html · 148 nodi · img 3/3 · 4 pseudo · 612 KB · 340 ms
+```
+
+| Campo | Significato |
+| --- | --- |
+| `nodi` | elementi cui è stato copiato lo stile calcolato |
+| `img 3/3` | immagini incorporate su quelle trovate; se il secondo numero è più alto, alcune restano URL e il file funziona solo online |
+| `pseudo` | pseudo-elementi `::before`/`::after` ricostruiti (i `·` del footer, le emoji) |
+| `KB` / `ms` | dimensione del file e tempo di cattura |
+
+Se il rigo finisce con `⚠ TESTO VUOTO: selettori cambiati?` o `⚠ AUTORE VUOTO: selettori cambiati?` il tweet è stato riconosciuto ma X ha rinominato i punti del DOM in cui lo script cerca il testo o l'autore: in quel caso il file è da buttare e va aggiornato lo script.
+
+Per silenziare i log:
+
+```js
+tweetSaver.debug = false   // solo i messaggi essenziali
+tweetSaver.debug = true    // un rigo per ogni tweet salvato
+```
+
 ## API
 
 Tutto vive in `window.tweetSaver`:
 
 | Comando | Descrizione |
 | --- | --- |
-| `save(article, opts)` | Salva un singolo tweet (elemento `<article data-testid="tweet">`) |
+| `save(article, opts)` | Salva un singolo tweet (un `<article>` riconosciuto come tweet) |
 | `saveVisible()` | Salva i tweet attualmente nel DOM, ognuno in un file |
 | `collect(opts)` | Scorre e raccoglie i tweet, restituisce l'array senza scrivere file |
 | `saveAll(opts)` | Raccolta + export nella modalità scelta |
 | `setTheme(color)` | Forza il colore di sfondo degli export |
+| `diagnose()` | Report breve su cosa vede la pagina, stampato e copiato negli appunti |
+| `debug` | `true`/`false`: un rigo di dettagli per ogni tweet salvato (default `true`) |
+| `version` | Data della versione dello script caricato |
 | `stop()` / `start()` | Attiva/disattiva la modalità "clicca per salvare" |
 
 ## Come funziona
