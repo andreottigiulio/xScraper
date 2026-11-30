@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>#tekken6 - Ricerca / X (struttura nuova)</title>
+<style>
+  /* Fixture con il markup che X serve in alcuni account da fine 2026: classi Tailwind,
+     nessun data-testid, nessun <time datetime>. Serve a verificare riconoscimento e
+     metadati, non la fedelta' visiva (le classi qui sono reimplementate alla meglio). */
+  body { background: #000; color: #e7e9ea; font: 15px/1.4 system-ui, sans-serif; margin: 0; }
+  main { max-width: 600px; margin: 0 auto; }
+  article { border-bottom: 1px solid #2f3336; padding: 12px 16px; }
+  .flex { display: flex; } .inline-flex { display: inline-flex; } .flex-col { flex-direction: column; }
+  .gap-0\.5 { gap: 2px; } .gap-1 { gap: 4px; } .gap-2 { gap: 8px; } .gap-3 { gap: 12px; }
+  .w-10 { width: 40px; } .size-10 { width: 40px; height: 40px; } .size-4 { width: 16px; height: 16px; }
+  .size-full { width: 100%; height: 100%; } .min-w-0 { min-width: 0; } .max-w-full { max-width: 100%; }
+  .w-fit { width: fit-content; } .w-full { width: 100%; } .flex-1 { flex: 1 1 auto; }
+  .shrink-0 { flex-shrink: 0; } .items-center { align-items: center; } .items-start { align-items: flex-start; }
+  .justify-between { justify-content: space-between; } .rounded-full { border-radius: 9999px; }
+  .relative { position: relative; } .absolute { position: absolute; } .inset-0 { inset: 0; }
+  .overflow-hidden { overflow: hidden; } .aspect-video { aspect-ratio: 16/9; } .object-cover { object-fit: cover; }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .whitespace-pre-wrap { white-space: pre-wrap; } .whitespace-nowrap { white-space: nowrap; }
+  .wrap-anywhere { overflow-wrap: anywhere; } .tabular-nums { font-variant-numeric: tabular-nums; }
+  .font-bold { font-weight: 700; } .font-normal { font-weight: 400; } .text-body { font-size: 15px; }
+  .text-primary { color: #e7e9ea; } .text-secondary { color: #71767b; } .text-brand { color: #1d9bf0; }
+  .empty\:hidden:empty { display: none; }
+  a { color: inherit; text-decoration: none; } .x-link:hover { text-decoration: underline; }
+  button { background: none; border: 0; color: #71767b; cursor: pointer; padding: 0; }
+  .x-button { width: 32px; height: 32px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; }
+  .x-engagement-pill { display: inline-flex; align-items: center; gap: 4px; color: #71767b; height: 36px; padding: 0 10px; }
+  .x-engagement-button:hover { color: #1d9bf0; }
+  video, img.media { width: 100%; display: block; border-radius: 16px; background: #000; }
+  .block { display: block; }
+</style>
+</head>
+<body>
+<main>
+  <ul id="placeholder" style="list-style:none;padding:0;margin:0"></ul>
+</main>
+<script src="../x-tweet-save.js"></script>
+<script>
+/*
+  Tre tweet sintetici nella struttura "nuova": contenuto inventato, forma copiata dal markup reale.
+  Gli id sono snowflake validi: la data si legge dall'id perche' il DOM nuovo non ha piu' time[datetime].
+*/
+const TWEETS = [
+  {
+    handle: 'mockplayer1', name: 'Mock Player', id: '2113366622478532609', when: '22 ott',
+    text: 'Solo un promemoria,\n\nquesta e\' una riga di prova su due paragrafi.\n\n',
+    tags: [['#TEKKEN6', '/hashtag/TEKKEN6?src=hashtag_click']],
+    media: '<video height="100%" width="100%" poster="https://pbs.twimg.com/amplify_video_thumb/1000000000000000001/img/AAAAAAAAAAA?format=jpg&name=medium" playsinline src="blob:https://x.com/00000000-0000-4000-8000-000000000001"></video>',
+    counts: { reply: '25', retweet: '170', like: '1,5K', views: '43K' },
+    aria: '25 risposte, 170 repost, 1552 Mi piace, 202 segnalibri e 43826 visualizzazioni'
+  },
+  {
+    handle: 'mockplayer2', name: 'Mock Two', id: '2112530741513420802', when: '20 ott',
+    text: "This is the second synthetic post, with three hashtags.\n\nAnd a second paragraph. \n\n",
+    tags: [['#tekken', '/hashtag/tekken?src=hashtag_click'], ['#fgc', '/hashtag/fgc?src=hashtag_click'], ['#tekken6', '/hashtag/tekken6?src=hashtag_click']],
+    media: '',
+    counts: { reply: '9', retweet: '5', like: '47', views: '2,8K' },
+    aria: '9 risposte, 5 repost, 47 Mi piace, 12 segnalibri e 2874 visualizzazioni'
+  },
+  {
+    handle: 'mockads', name: 'Mock Ads', id: '2109999999998754819', when: '13 ott', sponsored: true,
+    text: 'Questo e\' un post sponsorizzato di prova.\n\n',
+    tags: [],
+    media: '',
+    counts: { reply: '1', retweet: '2', like: '30', views: '900' },
+    aria: '1 risposte, 2 repost, 30 Mi piace, 0 segnalibri e 900 visualizzazioni'
+  }
+];
+
+const avatar = (handle, color) =>
+  `<img draggable="false" alt="@${handle}" class="size-full object-cover" src="data:image/svg+xml,${
+    encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='${color}'/></svg>`)}">`;
+
+function middot(t) {
+  const label = t.sponsored ? '<span class="text-secondary">Annuncio</span>' : '';
+  return `<div class="x-middot-group max-w-full text-body font-normal text-secondary min-w-0">
+    <div class="flex min-w-0 items-start gap-2">
+      <div class="relative z-10 shrink-0"><a class="x-link rounded-full" href="/${t.handle}"><div class="x-avatar rounded-full size-10">${avatar(t.handle, '#1d9bf0')}</div></a></div>
+      <div class="flex items-center gap-1 min-w-0">
+        <span class="flex shrink-0 items-center gap-1"><a class="x-link" href="/${t.handle}"><div class="max-w-full text-body font-bold text-primary block truncate min-w-0" dir="auto">${t.name}</div></a></span>
+        <span class="flex max-w-full min-w-0 items-center gap-2"><a class="x-link" href="/${t.handle}"><span class="max-w-full text-body font-normal text-secondary">@${t.handle}</span></a></span>
+        ${label}
+      </div>
+    </div>
+    <span class="inline-flex w-fit shrink-0 whitespace-nowrap"><a class="x-link text-secondary" href="/${t.handle}/status/${t.id}">${t.when}</a></span>
+  </div>`;
+}
+
+function pill(action, count, aria, href) {
+  const inner = `<span class="x-engagement-pill"><span class="inline-flex tabular-nums text-secondary"><span class="x-animated-count-visual" dir="ltr">${count}</span></span></span>`;
+  const body = href
+    ? `<a class="x-link x-engagement-button" aria-label="${aria}" href="${href}">${inner}</a>`
+    : `<button class="x-engagement-button" aria-label="${aria}" type="button">${inner}</button>`;
+  return `<div class="min-w-0 flex-1" data-engagement-action="${action}">${body}</div>`;
+}
+
+function actions(t) {
+  return `<div class="@container"><div aria-label="${t.aria}" role="group" class="flex items-center justify-between">
+    ${pill('reply', t.counts.reply, `${t.counts.reply} risposte. Rispondi`, `/compose/post?in_reply_to=${t.id}`)}
+    ${pill('retweet', t.counts.retweet, `${t.counts.retweet} repost. Repost`)}
+    ${pill('like', t.counts.like, `${t.counts.like} Mi piace. Metti Mi piace`)}
+    <div class="min-w-0 flex-1"><a class="x-link x-engagement-button" aria-label="Visualizza il numero" href="/${t.handle}/status/${t.id}/analytics"><span class="x-engagement-pill"><span class="inline-flex tabular-nums text-secondary"><span class="x-animated-count-visual" dir="ltr">${t.counts.views}</span></span></span></a></div>
+    <div class="flex shrink-0 items-center"><span data-engagement-action="bookmark"><button class="x-button" aria-label="Salva nei segnalibri" type="button"></button></span><button class="x-button" data-engagement-action="share" aria-label="Condividi" type="button"></button></div>
+  </div></div>`;
+}
+
+document.getElementById('placeholder').outerHTML = TWEETS.map(t => `
+  <li><article class="flex flex-col gap-1"><div class="flex gap-2">
+    <div class="relative flex w-10 shrink-0 flex-col items-center"><div data-post-avatar="true" class="relative"><div class="size-10"></div></div></div>
+    <div class="flex min-w-0 flex-1 flex-col gap-3">
+      <div class="flex flex-col gap-0.5">
+        <div class="flex items-start justify-between gap-2">${middot(t)}
+          <div class="flex shrink-0 items-center gap-1 whitespace-nowrap"><button class="x-button" aria-label="Spiega questo post" type="button"></button><button class="x-button" aria-label="Altro" type="button"></button></div>
+        </div>
+        <div class="max-w-full text-body font-normal text-primary whitespace-pre-wrap wrap-anywhere" dir="auto"><span>${t.text}</span>${
+          t.tags.map(([txt, href]) => `<span><a class="x-link text-brand" href="${href}">${txt}</a></span>`).join(' ')
+        }</div>
+      </div>
+      <div class="flex flex-col gap-3 empty:hidden">${t.media ? `<div class="relative overflow-hidden aspect-video">${t.media}</div>` : ''}</div>
+      ${actions(t)}
+    </div>
+  </div></article></li>`).join('');
+</script>
+</body>
+</html>

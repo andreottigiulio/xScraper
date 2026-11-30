@@ -64,7 +64,7 @@
     return `${num} ${METRIC_LABELS[k] || k}`;
   }).join(' · ');
 
-  const VERSION = '2026-11-30';
+  const VERSION = '2026-11-30.2';
   let forcedBg = null;
   let debug = true;
   let capSeq = 0;
@@ -184,6 +184,68 @@ ${body}
 </html>`;
   }
 
+  /* --------------------- struttura e metadati --------------------- */
+
+  /*
+    X serve due markup diversi a gruppi di account (test A/B):
+      "classica" -> article[data-testid="tweet"], time[datetime], data-testid sui pulsanti
+      "nuova"    -> classi Tailwind, data-post-avatar, data-engagement-action,
+                    nessun data-testid e nessun time[datetime]
+    I metadati si leggono con un fallback per struttura: se nessuno dei due pattern
+    corrisponde, structureOf() torna null e la pagina va diagnosticata con diagnosi.js.
+  */
+  function structureOf(article) {
+    if (article.matches('article[data-testid="tweet"]') || article.querySelector('time[datetime]')) return 'classica';
+    if (article.querySelector('[data-post-avatar]') && article.querySelector('[data-engagement-action]')) return 'nuova';
+    return null;
+  }
+
+  function statusUrl(article) {
+    const fromTime = article.querySelector('time[datetime]')?.closest('a')?.href;
+    if (fromTime) return fromTime.replace(/\/analytics\/?$/, '');
+    const hit = [...article.querySelectorAll('a[href]')]
+      .map(a => a.href)
+      .find(h => /\/status\/\d+(\/analytics\/?)?([?#]|$)/.test(h));
+    return hit ? hit.replace(/\/analytics\/?$/, '').split(/[?#]/)[0] : '';
+  }
+
+  // l'id del post e' uno snowflake: i primi bit sono il timestamp di creazione in ms
+  function isoFromId(id) {
+    if (!/^\d{15,20}$/.test(String(id))) return '';
+    try { return new Date(Number(BigInt(id) >> 22n) + 1288834974657).toISOString(); } catch { return ''; }
+  }
+
+  function authorOf(article, url) {
+    const src = article.querySelector('[data-testid="User-Name"]') || article.querySelector('.x-middot-group');
+    const lines = (src?.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+    let handle = lines.find(s => /^@[A-Za-z0-9_]{1,15}$/.test(s)) || '';
+    if (!handle) {
+      const m = url.match(/\/([A-Za-z0-9_]+)\/status\/\d+/);
+      if (m) handle = '@' + m[1];
+    }
+    const name = (article.querySelector('.x-middot-group [class*="font-bold"]')?.innerText || '').trim()
+      || lines.find(s => !s.startsWith('@')) || '';
+    return { name, handle };
+  }
+
+  function textOf(article) {
+    const el = article.querySelector('[data-testid="tweetText"]')
+      || article.querySelector('div[dir="auto"][class*="whitespace-pre-wrap"]');
+    return el?.innerText || '';
+  }
+
+  function metricOf(article, key) {
+    const el = article.querySelector(`[data-testid="${key}"]`) || article.querySelector(`[data-engagement-action="${key}"]`);
+    if (!el) return '';
+    const num = el.querySelector('.x-animated-count-visual')?.innerText?.trim();
+    return num || (el.getAttribute('aria-label') || el.innerText || '').trim();
+  }
+
+  function isPromoted(article) {
+    if (article.querySelector('[data-testid="placementTracking"]')) return true;
+    return /\b(Annuncio|Ad|Promoted|Sponsorizzato|Boosted)\b/i.test(article.querySelector('.x-middot-group')?.innerText || '');
+  }
+
   async function capture(article, { download: doDownload = true, doc: wantDoc = doDownload, bg = null, verbose = debug } = {}) {
     const clone = article.cloneNode(true);
     const rules = [];
@@ -268,23 +330,21 @@ ${body}
     });
 
     // 5. metadati
-    const timeEl = article.querySelector('time[datetime]');
-    const url = timeEl?.closest('a')?.href || location.href;
-    const datetime = timeEl?.getAttribute('datetime') || '';
-    const nameLines = (article.querySelector('[data-testid="User-Name"]')?.innerText || '')
-      .split('\n').map(s => s.trim()).filter(Boolean);
-    const handle = nameLines.find(s => s.startsWith('@')) || '';
-    const name = nameLines.find(s => !s.startsWith('@')) || '';
-    const text = article.querySelector('[data-testid="tweetText"]')?.innerText || '';
+    const structure = structureOf(article);
+    const url = statusUrl(article) || location.href;
+    const id = (url.match(/status\/(\d+)/) || [])[1] || `tmp-${seq}`;
+    const { name, handle } = authorOf(article, url);
+    const text = textOf(article);
+    const datetime = article.querySelector('time[datetime]')?.getAttribute('datetime') || isoFromId(id);
 
     const metrics = {};
     for (const k of ['reply', 'retweet', 'like', 'bookmark']) {
-      const b = article.querySelector(`[data-testid="${k}"]`);
-      if (b) metrics[k] = (b.getAttribute('aria-label') || b.innerText || '').trim();
+      const v = metricOf(article, k);
+      if (v) metrics[k] = v;
     }
 
-    const id = (url.match(/status\/(\d+)/) || [])[1] || `tmp-${seq}`;
-    const meta = { id, url, author: name, handle, datetime, text, metrics, captured: new Date().toISOString() };
+    const meta = { id, url, author: name, handle, datetime, text, metrics, structure, captured: new Date().toISOString() };
+    if (!structure) console.warn('struttura del tweet non riconosciuta: il file verra salvato ma i metadati potrebbero essere vuoti (usa diagnosi.js)');
     const fname = `x-${(handle || 'tweet').replace(/^@/, '').replace(/[^A-Za-z0-9_]/g, '')}-${id}.html`;
     const result = { meta, bodyHtml: clone.outerHTML, rules, fname };
 
@@ -315,7 +375,8 @@ ${body}
       if (stats.videos) warns.push(`${stats.videos} video -> poster`);
       if (!text) warns.push('TESTO VUOTO: selettori cambiati?');
       if (!name && !handle) warns.push('AUTORE VUOTO: selettori cambiati?');
-      dlog(`${fname} · ${stats.nodes} nodi · img ${stats.inline}/${stats.imgs} · ${rules.length} pseudo` +
+      if (!structure) warns.push('STRUTTURA IGNOTA: guarda diagnosi.js');
+      dlog(`${fname} · ${structure || '?'} · ${stats.nodes} nodi · img ${stats.inline}/${stats.imgs} · ${rules.length} pseudo` +
         ` · ${kb} KB · ${Math.round(performance.now() - t0)} ms` +
         (warns.length ? ' · ⚠ ' + warns.join(' · ') : ''));
     }
@@ -325,23 +386,18 @@ ${body}
   /* ---------------------------- raccolta ---------------------------- */
 
   function tweetKey(article) {
-    const t = article.querySelector('time[datetime]');
-    const url = t?.closest('a')?.href || '';
+    const url = statusUrl(article);
     const id = (url.match(/status\/(\d+)/) || [])[1];
     if (id) return id;
     if (url) return url;
     return 'txt:' + (article.innerText || '').slice(0, 120);
   }
 
-  function isPromoted(article) {
-    return !!article.querySelector('[data-testid="placementTracking"]');
-  }
-
   async function collect({ max = 200, skipAds = true, debug: perItem = false } = {}) {
     const items = [];
     const seen = new Set();
     if (!tweetArticles().length) {
-      console.warn('Nessun tweet in pagina: apri una ricerca o un hashtag con risultati');
+      reportStructures();
       return items;
     }
 
@@ -574,11 +630,22 @@ ${pagerScript(perPage)}
 
   /* ---------------------------- interazione ---------------------------- */
 
-  const isTweetEl = a => a.matches('article[data-testid="tweet"]') || !!a.querySelector('time[datetime]');
+  const isTweetEl = a => structureOf(a) !== null;
 
-  // X cambia struttura in continuazione: basta che il tweet abbia un <time>, non solo il data-testid
+  // un tweet citato ha un <article> dentro l'altro: si tiene solo il contenitore
   function tweetArticles(root = document) {
-    return [...root.querySelectorAll('article')].filter(isTweetEl);
+    const found = [...root.querySelectorAll('article')].filter(isTweetEl);
+    return found.filter(a => !found.some(o => o !== a && o.contains(a)));
+  }
+
+  function scanStructures(root = document) {
+    const out = { articles: 0, classica: 0, nuova: 0, ignota: 0 };
+    for (const a of root.querySelectorAll('article')) {
+      out.articles++;
+      const s = structureOf(a);
+      out[s || 'ignota']++;
+    }
+    return out;
   }
 
   function articleAt(x, y) {
@@ -623,22 +690,31 @@ ${pagerScript(perPage)}
     if (e.key === 'Escape') { e.preventDefault(); stop(); }
   }
 
+  function reportStructures() {
+    const s = scanStructures();
+    const ok = s.classica + s.nuova;
+    if (ok) {
+      const parti = [s.classica ? `${s.classica} classica` : '', s.nuova ? `${s.nuova} nuova` : ''].filter(Boolean);
+      console.log(`riconosciuti ${ok} tweet (${parti.join(' + ')})`);
+      if (s.ignota) console.log(`${s.ignota} <article> senza cartellini di tweet: di solito sono menu e banner, normale`);
+      return 'ok';
+    }
+    if (s.articles) {
+      console.error(`STRUTTURA NON SUPPORTATA: ${s.articles} <article> in pagina, ma nessuno ha i cartellini che so leggere. Struttura classica = data-testid="tweet" o <time datetime>; struttura nuova = data-post-avatar + data-engagement-action. X ne ha pubblicata un'altra: incolla diagnosi.js in console e manda xscraper-diagnosi.txt che scarica.`);
+      return 'unsupported';
+    }
+    console.error("NESSUN TWEET IN PAGINA: non c'è nessun <article>. Controlla di essere su x.com logato con i risultati visibili; se la pagina stava ancora caricando, riprova con tweetSaver.start()");
+    return 'loading';
+  }
+
   function start() {
     if (active) return;
     active = true;
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKey, true);
-    const n = tweetArticles().length;
     console.log(`%cTweet Saver ${VERSION} attivo — clicca i tweet da salvare, ESC per terminare`,
       'background:#00ba7c;color:#000;padding:2px 6px;border-radius:4px;font-weight:600');
-    if (n) console.log(`riconosciuti ${n} tweet in pagina`);
-    else {
-      console.warn('0 tweet riconosciuti: se qui vedi dei tweet X ha cambiato struttura; se la pagina stava ancora caricando aspetta un attimo');
-      setTimeout(() => {
-        const m = tweetArticles().length;
-        if (m) console.log(`riconosciuti ${m} tweet in pagina`);
-      }, 1500);
-    }
+    if (reportStructures() === 'loading') setTimeout(() => { if (active) reportStructures(); }, 1500);
     console.log('Se qualcosa non va: tweetSaver.diagnose()');
   }
 
@@ -682,12 +758,14 @@ ${pagerScript(perPage)}
       ? tweets[0].outerHTML.replace(/\s+/g, ' ').slice(0, 600)
       : (arts[0] ? arts[0].outerHTML.replace(/\s+/g, ' ').slice(0, 600) : '(nessun <article> nel DOM)');
 
+    const s = scanStructures();
     const report = [
       `xScraper ${VERSION} · ${new Date().toISOString()}`,
       `url: ${location.href}`,
       `titolo: ${document.title}`,
       `browser: ${navigator.userAgent}`,
-      `<article>: ${arts.length} · tweet riconosciuti: ${tweets.length} · time[datetime]: ${document.querySelectorAll('time[datetime]').length}`,
+      `<article>: ${s.articles} · riconosciuti ${s.classica + s.nuova} (classica ${s.classica}, nuova ${s.nuova}, ignoti ${s.ignota})`,
+      `time[datetime]: ${document.querySelectorAll('time[datetime]').length} · data-post-avatar: ${document.querySelectorAll('[data-post-avatar]').length} · data-engagement-action: ${document.querySelectorAll('[data-engagement-action]').length}`,
       `data-testid piu comuni: ${top || '(nessuno)'}`,
       `sfondo rilevato: ${pageBackground(tweets[0] || arts[0] || document.body)} · click attivo: ${active} · debug: ${debug}`,
       '',

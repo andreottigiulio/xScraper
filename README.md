@@ -12,6 +12,7 @@ Salva tweet da X in file HTML **autonomi** che mantengono l'aspetto originale: t
 - **Immagini incorporate** in base64 (avatar, foto, emoji): il file si apre anche offline.
 - **Metadati** in `<meta>` e in un JSON separato (autore, handle, data, testo, metriche, URL).
 - **Tema ereditato** da X: se usi "Lights out" il file è nero, se usi "Dim" è blu scuro, se usi il tema chiaro è bianco.
+- **Due strutture di X**: riconosce sia il DOM con i `data-testid` sia la versione nuova senza, e dice all'avvio quale ha trovato.
 
 ## Requisiti
 
@@ -25,7 +26,7 @@ Un browser basato su Chromium (Chrome, Edge). Nient'altro: lo script è un singo
 4. Apri [`x-tweet-save.js`](x-tweet-save.js), copia tutto il contenuto e incollalo nella console, poi Invio.
 5. Clicca i tweet da salvare. `ESC` per terminare.
 
-Subito dopo l'incolla la console scrive `riconosciuti N tweet in pagina`: se dice **0 tweet riconosciuti** mentre nella pagina vedi dei tweet, X ha cambiato struttura e il click non verrà intercettato.
+Subito dopo l'incolla la console scrive `riconosciuti N tweet (X classica + Y nuova)`: è il controllo di struttura. Se invece leggi **NESSUN TWEET IN PAGINA** la scheda non è x.com o non ha risultati visibili; con **STRUTTURA NON SUPPORTATA** X ha cambiato di nuovo il codice dei tweet e il click non verrà intercettato: in quel caso serve `diagnosi.js` (vedi [Diagnostica](#il-report-completo)).
 
 Ogni tweet scarica `x-<handle>-<id>.html`. Se la console è in modalità debug (lo è di default) ogni salvataggio scrive anche un rigo `[debug]` con i dettagli della cattura.
 
@@ -84,16 +85,17 @@ Se un click non salva niente o il file viene male, non serve indovinare: chiedi 
 tweetSaver.diagnose()
 ```
 
-Stampa un report breve (versione, URL, browser, quanti `<article>` ci sono in pagina, quanti sono riconosciuti come tweet, i `data-testid` presenti, lo sfondo rilevato e un frammento del primo tweet) e lo copia negli appunti, così puoi incollarlo a chi deve risolvere il problema.
+Stampa un report breve (versione, URL, browser, quanti `<article>` ci sono in pagina e quanti ne riconosce per ciascuna struttura, i `data-testid` presenti, lo sfondo rilevato e un frammento del primo tweet) e lo copia negli appunti, così puoi incollarlo a chi deve risolvere il problema.
 
 Ogni salvataggio in modalità debug scrive:
 
 ```
-[debug] x-player-19000000000000001.html · 148 nodi · img 3/3 · 4 pseudo · 612 KB · 340 ms
+[debug] x-player-19000000000000001.html · nuova · 148 nodi · img 3/3 · 4 pseudo · 612 KB · 340 ms
 ```
 
 | Campo | Significato |
 | --- | --- |
+| `nuova` / `classica` | struttura del DOM con cui X ha servito quel tweet: dice quale set di selettori è stato usato |
 | `nodi` | elementi cui è stato copiato lo stile calcolato |
 | `img 3/3` | immagini incorporate su quelle trovate; se il secondo numero è più alto, alcune restano URL e il file funziona solo online |
 | `pseudo` | pseudo-elementi `::before`/`::after` ricostruiti (i `·` del footer, le emoji) |
@@ -142,6 +144,19 @@ Per ogni tweet lo script clona il nodo DOM, copia su ogni elemento gli stili *ca
 
 Per le ricerche, il punto chiave è che X tiene nel DOM solo una decina di tweet alla volta: lo script scorre, cattura quelli visibili, deduplica per status ID e ripete finché non arrivano più tweet nuovi.
 
+### Strutture supportate
+
+X non manda a tutti lo stesso codice: le modifiche vengono testate su gruppi di account, quindi due persone sulla stessa ricerca possono avere DOM diversi. Lo script riconosce e legge entrambe le varianti oggi in circolo, e lo dice all'avvio (`riconosciuti 12 tweet (12 nuova)`):
+
+| Variante | Come la riconosco | Da dove leggo i dati |
+| --- | --- | --- |
+| `classica` | `article[data-testid="tweet"]`, `time[datetime]` | `data-testid` di autore, testo e pulsanti |
+| `nuova` | `[data-post-avatar]` + `[data-engagement-action]`, senza `data-testid` né `<time>` | classi `x-middot-group`, `[class*="font-bold"]`, `div[dir="auto"][class*="whitespace-pre-wrap"]`, `[data-engagement-action="reply\|retweet\|like\|bookmark"]` |
+
+Nella variante nuova la data di pubblicazione non c'è più da nessuna parte nel DOM, quindi viene ricostruita dallo **status ID**, che è uno snowflake: i primi 41 bit sono i millisecondi dal 3 novembre 2010 (`(id >> 22) + 1288834974657`). Il testo mostrato ("22 ott") resta quello di X.
+
+Se X pubblica una terza variante, il riconoscimento fallisce in modo esplicito con `STRUTTURA NON SUPPORTATA` invece di salvare file mezzi vuoti.
+
 ## Limiti
 
 - **Video e GIF**: la sorgente è un `blob:` non recuperabile; viene salvato il poster come immagine.
@@ -149,7 +164,7 @@ Per le ricerche, il punto chiave è che X tiene nel DOM solo una decina di tweet
 - **Tweet lunghi**: nel timeline X tronca il testo nel DOM ("Mostra altro"). Per il testo completo apri la pagina di dettaglio del tweet prima di salvare.
 - **Layout congelato**: la larghezza è quella che il tweet aveva al momento del salvataggio.
 - **Selettori**: dipendono dal DOM attuale di X; se il sito cambia struttura lo script va aggiornato.
-- **Varianti A/B**: X mostra strutture diverse a gruppi di account, quindi lo stesso script può funzionare su un PC e riconoscere 0 tweet su un altro. Non è un problema del browser: si verifica con `tweetSaver.diagnose()` e si documenta con `diagnosi.js`.
+- **Varianti A/B**: X mostra strutture diverse a gruppi di account, per questo lo stesso script può funzionare su un PC e non su un altro. Le due varianti odierne sono entrambe supportate; se ne compare una terza il controllo all'avvio lo dice (`STRUTTURA NON SUPPORTATA`) e si documenta con `diagnosi.js`.
 - **Immagini**: se la CDN nega la richiesta, resta l'URL assoluto (il file funziona, ma solo online).
 
 ## Uso responsabile
@@ -161,7 +176,8 @@ Pensato per archivi personali (tweet che vuoi conservare o citare). Rispetta i t
 ```
 x-tweet-save.js          lo script da incollare in console
 diagnosi.js              report completo sulla struttura di X, quando i tweet non vengono riconosciuti
-test/mock-x.html         pagina di prova: un tweet realistico
+test/mock-x.html         pagina di prova: un tweet con la struttura classica
+test/mock-x-new.html     pagina di prova: tweet con la struttura nuova (senza data-testid)
 test/mock-search.html    pagina di prova: ricerca con scroll infinito
 ```
 
@@ -174,6 +190,8 @@ await tweetSaver.saveAll({ mode: 'pager', max: 20, download: false })
 ```
 
 Restituisce i file generati senza scaricarli, utile per verificare le modifiche.
+
+`test/mock-x-new.html` invece replica il DOM che X serve oggi ad alcuni account: nessun `data-testid`, nessun `<time datetime>`, classi Tailwind, `data-post-avatar` e `data-engagement-action`. Serve a verificare che la variante nuova venga riconosciuta e che i metadati (autore, data dallo status ID, testo, metriche, esclusione dei tweet sponsorizzati) escano giusti.
 
 ## Licenza
 
